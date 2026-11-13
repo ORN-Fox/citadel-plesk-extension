@@ -1,0 +1,44 @@
+<h1>Citadel > Audit des dépendances : <?php echo $this->escape($this->domainName); ?></h1>
+
+<p>Résultats des audits Composer et npm/Yarn pour les projets détectés dans ce domaine.</p>
+
+<?php foreach ($this->results as $tool => $result): ?>
+    <h2><?php echo $tool === 'composer' ? 'PHP / Laravel (Composer)' : 'Node.js (' . $this->escape($result['tool'] ?? 'npm') . ')'; ?></h2>
+    <p><?php echo $this->escape($result['message']); ?></p>
+    <?php if (!empty($result['runtime'])): ?>
+        <p>PHP CLI utilisé : <code><?php echo $this->escape($result['runtime']); ?></code></p>
+    <?php endif; ?>
+
+    <?php if (!empty($result['findings'])): ?>
+        <div class="pul-list domain-list">
+            <div class="pul-list__table-container">
+                <table class="pul-list__table">
+                    <thead>
+                        <tr class="pul-list__table-thead">
+                            <th>Paquet</th>
+                            <th>Sévérité</th>
+                            <th>Avis</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($result['findings'] as $finding): ?>
+                            <tr>
+                                <td><?php echo $this->escape($finding['package']); ?></td>
+                                <td><span class="pul-label pul-label--caps <?php echo $this->escape($finding['severityClass']); ?>"><?php echo $this->escape($finding['severity']); ?></span></td>
+                                <td>
+                                    <?php if (!empty($finding['url']) && strpos($finding['url'], 'https://') === 0): ?>
+                                        <a href="<?php echo $this->escape($finding['url']); ?>" target="_blank" rel="noopener noreferrer">
+                                            <?php echo $this->escape($finding['title']); ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <?php echo $this->escape($finding['title']); ?>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php endif; ?>
+<?php endforeach; ?>
