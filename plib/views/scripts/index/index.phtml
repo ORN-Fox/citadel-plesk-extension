@@ -1,3 +1,15 @@
+<style>
+    .pul-label.pul-label--moderate {
+        background-color: #ff9800;
+        color: #fff;
+    }
+
+    .pul-label.pul-label--low {
+        background-color: #ffd841;
+        color: #333;
+    }
+</style>
+
 <h1>Citadel > Audit des dépendances : <?php echo $this->escape($this->domainName); ?></h1>
 
 <p>Résultats des audits Composer et npm/Yarn pour les projets détectés dans ce domaine.</p>
@@ -16,6 +28,9 @@
                     <thead>
                         <tr class="pul-list__table-thead">
                             <th>Paquet</th>
+                            <th>Version installée</th>
+                            <th style="width: 20rem;">Version affectée</th>
+                            <th>Date de publication</th>
                             <th>Sévérité</th>
                             <th>Avis</th>
                         </tr>
@@ -24,6 +39,9 @@
                         <?php foreach ($result['findings'] as $finding): ?>
                             <tr>
                                 <td><?php echo $this->escape($finding['package']); ?></td>
+                                <td><?php echo $this->escape($finding['installedVersion'] ?? 'Non disponible') ?: 'Non disponible'; ?></td>
+                                <td><?php echo $this->escape($finding['versionAffected'] ?? 'Non disponible') ?: 'Non disponible'; ?></td>
+                                <td><?php echo $this->escape($finding['publishedAt'] ?? 'Non disponible') ?: 'Non disponible'; ?></td>
                                 <td><span class="pul-label pul-label--caps <?php echo $this->escape($finding['severityClass']); ?>"><?php echo $this->escape($finding['severity']); ?></span></td>
                                 <td>
                                     <?php if (!empty($finding['url']) && strpos($finding['url'], 'https://') === 0): ?>

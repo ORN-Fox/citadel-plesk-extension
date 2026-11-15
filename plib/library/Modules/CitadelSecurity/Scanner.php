@@ -182,7 +182,7 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
         fclose($pipes[2]);
         $exitCode = proc_close($process);
         if (strpos($tool, 'yarn-') === 0) {
-            $yarnReport = $this->parseYarnReport($output);
+            $yarnReport = $this->parseYarnReport($output, $this->getNpmLockVersions($root));
             if (!$yarnReport['valid']) {
                 $message = $exitCode === 127 || stripos($errorOutput, 'not recognized') !== false
                     ? 'yarn est introuvable sur le serveur.'
@@ -236,8 +236,8 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
             }
 
             $findings = $tool === 'composer'
-                ? $this->parseComposerFindings($report)
-                : $this->parseNpmFindings($report);
+                ? $this->parseComposerFindings($report, $this->getComposerLockVersions($root))
+                : $this->parseNpmFindings($report, $this->getNpmLockVersions($root));
         }
 
         return [
@@ -511,7 +511,77 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
         return proc_close($process) === 0 && trim($output) === 'cli';
     }
 
-    private function parseComposerFindings(array $report)
+    private function getComposerLockVersions($root)
+    {
+        $lockfile = $root . DIRECTORY_SEPARATOR . 'composer.lock';
+        $lock = is_file($lockfile) ? json_decode(file_get_contents($lockfile), true) : null;
+        $versions = [];
+        if (!is_array($lock)) {
+            return $versions;
+        }
+
+        foreach (['packages', 'packages-dev'] as $section) {
+            foreach (($lock[$section] ?? []) as $package) {
+                if (isset($package['name'], $package['version'])) {
+                    $versions[$package['name']][] = $package['version'];
+                }
+            }
+        }
+
+        return $versions;
+    }
+
+    private function getNpmLockVersions($root)
+    {
+        $lockfile = $root . DIRECTORY_SEPARATOR . 'package-lock.json';
+        $lock = is_file($lockfile) ? json_decode(file_get_contents($lockfile), true) : null;
+        $versions = [];
+        if (!is_array($lock)) {
+            return $versions;
+        }
+
+        if (isset($lock['packages']) && is_array($lock['packages'])) {
+            foreach ($lock['packages'] as $path => $package) {
+                if (!is_array($package) || !isset($package['version'])) {
+                    continue;
+                }
+
+                $name = $package['name'] ?? '';
+                if ($name === '' && preg_match_all('~(?:^|/)node_modules/((?:@[^/]+/)?[^/]+)~', $path, $matches)) {
+                    $name = end($matches[1]);
+                }
+                if ($name !== '') {
+                    $versions[$name][] = $package['version'];
+                }
+            }
+        }
+
+        $addDependencies = function ($dependencies) use (&$addDependencies, &$versions) {
+            foreach (($dependencies ?? []) as $name => $dependency) {
+                if (!is_array($dependency)) {
+                    continue;
+                }
+                if (isset($dependency['version'])) {
+                    $versions[$name][] = $dependency['version'];
+                }
+                $addDependencies($dependency['dependencies'] ?? []);
+            }
+        };
+        $addDependencies($lock['dependencies'] ?? []);
+
+        foreach ($versions as $name => $packageVersions) {
+            $versions[$name] = array_values(array_unique($packageVersions));
+        }
+
+        return $versions;
+    }
+
+    private function getInstalledVersion($package, array $versions)
+    {
+        return isset($versions[$package]) ? implode(', ', array_unique($versions[$package])) : '';
+    }
+
+    private function parseComposerFindings(array $report, array $installedVersions = [])
     {
         $findings = [];
         foreach (($report['advisories'] ?? []) as $package => $advisories) {
@@ -526,6 +596,12 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
                     'severityClass' => $this->getSeverityClass($advisory['severity']),
                     'title' => $advisory['title'] ?? $advisory['cve'] ?? 'Avis de securite',
                     'url' => $advisory['link'] ?? '',
+                    'versionAffected' => $advisory['affectedVersions'] ?? '',
+                    'publishedAt' => isset($advisory['reportedAt']) ? substr($advisory['reportedAt'], 0, 10) : '',
+                    'installedVersion' => $this->getInstalledVersion(
+                        $advisory['packageName'] ?? (string) $package,
+                        $installedVersions
+                    ),
                 ];
             }
         }
@@ -578,16 +654,16 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
         return null;
     }
 
-    private function parseYarnReport($output)
+    private function parseYarnReport($output, array $installedVersions = [])
     {
         $output = preg_replace('/\x1B(?:\[[0-?]*[ -\/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\\\))/', '', $output);
         $report = json_decode($output, true);
         if (is_array($report)) {
             if (isset($report['vulnerabilities']) && is_array($report['vulnerabilities'])) {
-                return ['valid' => true, 'findings' => $this->parseNpmFindings($report)];
+                return ['valid' => true, 'findings' => $this->parseNpmFindings($report, $installedVersions)];
             }
             if (isset($report['advisories']) && is_array($report['advisories'])) {
-                return ['valid' => true, 'findings' => $this->parseAdvisoryFindings($report['advisories'])];
+                return ['valid' => true, 'findings' => $this->parseAdvisoryFindings($report['advisories'], $installedVersions)];
             }
         }
 
@@ -612,16 +688,22 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
                         'severityClass' => $this->getSeverityClass($advisory['severity']),
                         'title' => $advisory['title'] ?? 'Avis de securite',
                         'url' => $advisory['url'] ?? '',
+                        'versionAffected' => $advisory['vulnerable_versions'] ?? $advisory['range'] ?? '',
+                        'publishedAt' => isset($advisory['created']) ? substr($advisory['created'], 0, 10) : '',
+                        'installedVersion' => $this->getInstalledVersion(
+                            $advisory['module_name'] ?? $advisory['package_name'] ?? '',
+                            $installedVersions
+                        ),
                     ];
                     $valid = true;
                 }
             } elseif (($event['type'] ?? '') === 'auditSummary') {
                 $valid = true;
             } elseif (isset($event['vulnerabilities']) && is_array($event['vulnerabilities'])) {
-                $findings = array_merge($findings, $this->parseNpmFindings($event));
+                $findings = array_merge($findings, $this->parseNpmFindings($event, $installedVersions));
                 $valid = true;
             } elseif (isset($event['advisories']) && is_array($event['advisories'])) {
-                $findings = array_merge($findings, $this->parseAdvisoryFindings($event['advisories']));
+                $findings = array_merge($findings, $this->parseAdvisoryFindings($event['advisories'], $installedVersions));
                 $valid = true;
             }
         }
@@ -629,7 +711,7 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
         return ['valid' => $valid, 'findings' => $findings];
     }
 
-    private function parseAdvisoryFindings(array $advisories)
+    private function parseAdvisoryFindings(array $advisories, array $installedVersions = [])
     {
         $findings = [];
         foreach ($advisories as $package => $packageAdvisories) {
@@ -638,12 +720,25 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
                     continue;
                 }
 
+                $reportedVersions = [];
+                foreach (($advisory['findings'] ?? []) as $advisoryFinding) {
+                    if (is_array($advisoryFinding) && isset($advisoryFinding['version'])) {
+                        $reportedVersions[] = $advisoryFinding['version'];
+                    }
+                }
+
+                $packageName = $advisory['module_name'] ?? $advisory['package_name'] ?? (string) $package;
                 $findings[] = [
-                    'package' => $advisory['module_name'] ?? $advisory['package_name'] ?? (string) $package,
+                    'package' => $packageName,
                     'severity' => $advisory['severity'] ?? 'inconnue',
                     'severityClass' => $this->getSeverityClass($advisory['severity']),
                     'title' => $advisory['title'] ?? 'Avis de securite',
                     'url' => $advisory['url'] ?? $advisory['link'] ?? '',
+                    'versionAffected' => $advisory['vulnerable_versions'] ?? $advisory['affected_versions'] ?? $advisory['range'] ?? '',
+                    'publishedAt' => isset($advisory['created']) ? substr($advisory['created'], 0, 10) : '',
+                    'installedVersion' => $reportedVersions
+                        ? implode(', ', array_unique($reportedVersions))
+                        : $this->getInstalledVersion($packageName, $installedVersions),
                 ];
             }
         }
@@ -651,10 +746,10 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
         return $findings;
     }
 
-    private function parseNpmFindings(array $report)
+    private function parseNpmFindings(array $report, array $installedVersions = [])
     {
         if (!isset($report['vulnerabilities']) && isset($report['advisories']) && is_array($report['advisories'])) {
-            return $this->parseAdvisoryFindings($report['advisories']);
+            return $this->parseAdvisoryFindings($report['advisories'], $installedVersions);
         }
 
         $findings = [];
@@ -665,11 +760,17 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
 
             $title = 'Vulnerabilite npm';
             $url = '';
+            $versionAffected = $vulnerability['range'] ?? '';
+            $publishedAt = '';
             foreach (($vulnerability['via'] ?? []) as $advisory) {
                 if (is_array($advisory)) {
                     $title = $advisory['title'] ?? $title;
                     $url = $advisory['url'] ?? $url;
-                    break;
+                    $versionAffected = $advisory['range'] ?? $advisory['vulnerable_versions'] ?? $versionAffected;
+                    $publishedAt = $advisory['created'] ?? $advisory['reportedAt'] ?? $publishedAt;
+                    if ($title !== 'Vulnerabilite npm') {
+                        break;
+                    }
                 }
             }
 
@@ -679,6 +780,9 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
                 'severityClass' => $this->getSeverityClass($vulnerability['severity']),
                 'title' => $title,
                 'url' => $url,
+                'versionAffected' => $versionAffected,
+                'publishedAt' => $publishedAt !== '' ? substr($publishedAt, 0, 10) : '',
+                'installedVersion' => $this->getInstalledVersion((string) $package, $installedVersions),
             ];
         }
 
@@ -693,11 +797,12 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
             case 'high':
                 return 'pul-label--warning';
 
+            case 'medium':
             case 'moderate':
-                return 'pul-label-info';
+                return 'pul-label--moderate';
 
             case 'low':
-                return 'pul-label--light';
+                return 'pul-label--low';
             
             default:
                 return '';
