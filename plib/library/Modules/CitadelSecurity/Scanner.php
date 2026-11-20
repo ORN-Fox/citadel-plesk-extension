@@ -8,9 +8,10 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
             'composer' => ['status' => 'skipped', 'message' => 'Aucune application Laravel détectée.', 'findings' => []],
             'node' => ['status' => 'skipped', 'message' => 'Aucun projet Node.js détecté.', 'findings' => [], 'tool' => 'npm'],
         ];
+        $projectRoots = ['composer' => null, 'node' => null];
 
         if (!$domain->hasHosting()) {
-            return $results;
+            return $this->addSummaries($results, $projectRoots, $domain);
         }
 
         $roots = $this->getCandidateRoots($domain);
@@ -19,6 +20,7 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
             if ($results['composer']['status'] === 'skipped' && is_file($composerManifest)) {
                 $manifest = json_decode(file_get_contents($composerManifest), true);
                 if ($this->isLaravelManifest($manifest)) {
+                    $projectRoots['composer'] = $root;
                     $results['composer'] = $this->auditProject(
                         'composer',
                         $root,
@@ -32,6 +34,7 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
 
             $nodeManifest = $root . DIRECTORY_SEPARATOR . 'package.json';
             if ($results['node']['status'] === 'skipped' && is_file($nodeManifest)) {
+                $projectRoots['node'] = $root;
                 $yarnLock = $root . DIRECTORY_SEPARATOR . 'yarn.lock';
                 $npmLock = $root . DIRECTORY_SEPARATOR . 'package-lock.json';
 
@@ -64,7 +67,209 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
             }
         }
 
+        return $this->addSummaries($results, $projectRoots, $domain);
+    }
+
+    private function addSummaries(array $results, array $projectRoots, $domain)
+    {
+        $summaries = [];
+        foreach (['composer', 'node'] as $tool) {
+            $root = $projectRoots[$tool];
+            if ($root === null) {
+                $summaries[$tool] = ['packages' => 0, 'updates' => 0, 'vulnerable' => 0];
+                continue;
+            }
+
+            $findings = $results[$tool]['findings'] ?? [];
+            $vulnerablePackages = array_unique(array_column($findings, 'package'));
+            $summaries[$tool] = [
+                'packages' => $this->getInstalledPackageCount($tool, $root),
+                'updates' => $this->getAvailableUpdateCount(
+                    $tool,
+                    $root,
+                    $domain,
+                    $results[$tool]['tool'] ?? 'npm'
+                ),
+                'vulnerable' => count($vulnerablePackages),
+            ];
+        }
+
+        $updatesKnown = true;
+        $updatesTotal = 0;
+        $packagesKnown = true;
+        $packagesTotal = 0;
+        foreach (['composer', 'node'] as $tool) {
+            if ($projectRoots[$tool] !== null && $summaries[$tool]['updates'] === null) {
+                $updatesKnown = false;
+            } elseif ($summaries[$tool]['updates'] !== null) {
+                $updatesTotal += $summaries[$tool]['updates'];
+            }
+
+            if ($projectRoots[$tool] !== null && $summaries[$tool]['packages'] === null) {
+                $packagesKnown = false;
+            } elseif ($summaries[$tool]['packages'] !== null) {
+                $packagesTotal += $summaries[$tool]['packages'];
+            }
+        }
+
+        $results['summary'] = [
+            'packages' => $packagesKnown ? $packagesTotal : null,
+            'updates' => $updatesKnown ? $updatesTotal : null,
+            'vulnerable' => $summaries['composer']['vulnerable'] + $summaries['node']['vulnerable'],
+            'byTool' => $summaries,
+        ];
+
         return $results;
+    }
+
+    private function getInstalledPackageCount($tool, $root)
+    {
+        if ($tool === 'composer') {
+            $manifestFile = $root . DIRECTORY_SEPARATOR . 'composer.json';
+            $manifest = is_file($manifestFile) ? json_decode(file_get_contents($manifestFile), true) : null;
+            if (!is_array($manifest) || !is_file($root . DIRECTORY_SEPARATOR . 'composer.lock')) {
+                return null;
+            }
+
+            $lockedPackages = $this->getComposerLockVersions($root);
+            $packages = [];
+            foreach (['require', 'require-dev'] as $section) {
+                $requirements = $manifest[$section] ?? [];
+                if (!is_array($requirements)) {
+                    continue;
+                }
+                foreach (array_keys($requirements) as $package) {
+                    if (isset($lockedPackages[$package])) {
+                        $packages[$package] = true;
+                    }
+                }
+            }
+
+            return count($packages);
+        }
+
+        $manifestFile = $root . DIRECTORY_SEPARATOR . 'package.json';
+        $manifest = is_file($manifestFile) ? json_decode(file_get_contents($manifestFile), true) : null;
+        if (!is_array($manifest)) {
+            return null;
+        }
+
+        $packages = [];
+        foreach (['dependencies', 'devDependencies', 'optionalDependencies'] as $section) {
+            $dependencies = $manifest[$section] ?? [];
+            if (!is_array($dependencies)) {
+                continue;
+            }
+            foreach (array_keys($dependencies) as $package) {
+                $packages[$package] = true;
+            }
+        }
+
+        return count($packages);
+    }
+
+    private function getAvailableUpdateCount($tool, $root, $domain, $nodeTool = 'npm')
+    {
+        if ($tool === 'composer') {
+            $phpBinary = $this->getDomainPhpBinary($domain);
+            $composerCommand = $phpBinary !== null ? $this->findComposerCommand($phpBinary) : null;
+            if ($composerCommand === null) {
+                return null;
+            }
+            $command = array_merge($composerCommand, ['outdated', '--locked', '--format=json', '--no-interaction']);
+        } else {
+            $binary = stripos($nodeTool, 'yarn') === 0 ? 'yarn' : 'npm';
+            $binaryCommand = $this->findNodeCommand($binary);
+            if ($binaryCommand === null) {
+                return null;
+            }
+            $arguments = $binary === 'yarn'
+                ? ['outdated', '--json']
+                : ['outdated', '--json', '--no-fund', '--no-progress'];
+            $command = array_merge($binaryCommand, $arguments);
+        }
+
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+        $process = @proc_open($command, $descriptors, $pipes, $root, $this->getProcessEnvironment());
+        if (!is_resource($process)) {
+            return null;
+        }
+
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+
+        if ($tool === 'composer') {
+            $report = $this->decodeJsonObject($output);
+            if (!is_array($report) || !isset($report['installed']) || !is_array($report['installed'])) {
+                return null;
+            }
+
+            $count = 0;
+            foreach ($report['installed'] as $package) {
+                if (is_array($package) && isset($package['version'], $package['latest'])
+                    && $package['version'] !== $package['latest']) {
+                    $count++;
+                }
+            }
+
+            return $count;
+        }
+
+        if ($tool === 'node' && $binary === 'npm') {
+            $report = json_decode($output, true);
+            if (!is_array($report)) {
+                return trim($output) === '' && $exitCode === 0 ? 0 : null;
+            }
+
+            $count = 0;
+            foreach ($report as $package) {
+                if (is_array($package) && isset($package['current'], $package['latest'])
+                    && $package['current'] !== $package['latest']) {
+                    $count++;
+                }
+            }
+
+            return $count;
+        }
+
+        return $this->parseYarnOutdatedCount($output);
+    }
+
+    private function parseYarnOutdatedCount($output)
+    {
+        $tableFound = false;
+        $count = 0;
+        foreach (preg_split('/\r\n|\r|\n/', trim($output)) as $line) {
+            $event = json_decode($line, true);
+            if (!is_array($event) || ($event['type'] ?? '') !== 'table' || !isset($event['data']['head'], $event['data']['body'])) {
+                continue;
+            }
+
+            $headers = array_map('strtolower', $event['data']['head']);
+            $currentIndex = array_search('current', $headers, true);
+            $latestIndex = array_search('latest', $headers, true);
+            if ($currentIndex === false || $latestIndex === false) {
+                continue;
+            }
+
+            $tableFound = true;
+            foreach ($event['data']['body'] as $row) {
+                if (is_array($row) && isset($row[$currentIndex], $row[$latestIndex])
+                    && $row[$currentIndex] !== $row[$latestIndex]) {
+                    $count++;
+                }
+            }
+        }
+
+        return $tableFound ? $count : null;
     }
 
     private function getCandidateRoots(pm_Domain $domain)

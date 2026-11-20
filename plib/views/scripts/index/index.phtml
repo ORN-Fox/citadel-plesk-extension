@@ -8,13 +8,100 @@
         background-color: #ffd841;
         color: #333;
     }
+
+    .citadel-summary {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        margin: 24px 0 32px;
+    }
+
+    .citadel-summary__item {
+        min-width: 0;
+        padding: 18px 20px;
+        background: #f3f3f3;
+        border-radius: 4px;
+    }
+
+    .citadel-summary__item h2 {
+        margin: 0 0 8px;
+        font-size: 14px;
+        font-weight: 400;
+    }
+
+    .citadel-summary__count {
+        display: block;
+        font-size: 32px;
+        line-height: 1.2;
+    }
+
+    .citadel-summary__count--packages {
+        color: #666;
+    }
+
+    .citadel-summary__count--updates {
+        color: #0074bd;
+    }
+
+    .citadel-summary__count--vulnerable {
+        color: #bf8900;
+    }
+
+    .citadel-summary__details {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        margin-top: 8px;
+        color: #666;
+        font-size: 12px;
+    }
+
+    @media (max-width: 760px) {
+        .citadel-summary {
+            grid-template-columns: 1fr;
+        }
+    }
 </style>
 
 <h1>Citadel > Audit des dépendances : <?php echo $this->escape($this->domainName); ?></h1>
 
 <p>Résultats des audits Composer et npm/Yarn pour les projets détectés dans ce domaine.</p>
 
-<?php foreach ($this->results as $tool => $result): ?>
+<?php
+$summary = $this->results['summary'] ?? [
+    'packages' => 0,
+    'updates' => 0,
+    'vulnerable' => 0,
+    'byTool' => [],
+];
+$summaryMetrics = [
+    'packages' => ['label' => 'Dépendances du projet', 'class' => 'packages'],
+    'updates' => ['label' => 'Mises à jour disponibles', 'class' => 'updates'],
+    'vulnerable' => ['label' => 'Vulnérables', 'class' => 'vulnerable'],
+];
+$displayCount = function ($count) {
+    return $count === null ? 'N/D' : (string) $count;
+};
+?>
+<div class="citadel-summary">
+    <?php foreach ($summaryMetrics as $metric => $metadata): ?>
+        <section class="citadel-summary__item">
+            <h2><?php echo $this->escape($metadata['label']); ?></h2>
+            <span class="citadel-summary__count citadel-summary__count--<?php echo $this->escape($metadata['class']); ?>">
+                <?php echo $this->escape($displayCount($summary[$metric] ?? null)); ?>
+            </span>
+            <div class="citadel-summary__details">
+                <?php foreach (['composer' => 'Composer', 'node' => 'npm / Yarn'] as $tool => $label): ?>
+                    <?php $toolSummary = $summary['byTool'][$tool] ?? []; ?>
+                    <span><?php echo $this->escape($label); ?> : <?php echo $this->escape($displayCount(array_key_exists($metric, $toolSummary) ? $toolSummary[$metric] : null)); ?></span>
+                <?php endforeach; ?>
+            </div>
+        </section>
+    <?php endforeach; ?>
+</div>
+
+<?php foreach (['composer', 'node'] as $tool): ?>
+    <?php $result = $this->results[$tool]; ?>
     <h2><?php echo $tool === 'composer' ? 'PHP / Laravel (Composer)' : 'Node.js (' . $this->escape($result['tool'] ?? 'npm') . ')'; ?></h2>
     <p><?php echo $this->escape($result['message']); ?></p>
     <?php if (!empty($result['runtime'])): ?>
