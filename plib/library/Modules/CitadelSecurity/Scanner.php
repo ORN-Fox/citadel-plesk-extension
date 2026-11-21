@@ -5,7 +5,7 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
     public function scan(pm_Domain $domain)
     {
         $results = [
-            'composer' => ['status' => 'skipped', 'message' => 'Aucune application Laravel détectée.', 'findings' => []],
+            'composer' => ['status' => 'skipped', 'message' => 'Aucun projet Composer détecté.', 'findings' => []],
             'node' => ['status' => 'skipped', 'message' => 'Aucun projet Node.js détecté.', 'findings' => [], 'tool' => 'npm'],
         ];
         $projectRoots = ['composer' => null, 'node' => null];
@@ -18,18 +18,15 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
         foreach ($roots as $root) {
             $composerManifest = $root . DIRECTORY_SEPARATOR . 'composer.json';
             if ($results['composer']['status'] === 'skipped' && is_file($composerManifest)) {
-                $manifest = json_decode(file_get_contents($composerManifest), true);
-                if ($this->isLaravelManifest($manifest)) {
-                    $projectRoots['composer'] = $root;
-                    $results['composer'] = $this->auditProject(
-                        'composer',
-                        $root,
-                        is_file($root . DIRECTORY_SEPARATOR . 'composer.lock'),
-                        ['audit', '--locked', '--format=json', '--no-interaction'],
-                        'composer.lock absent: audit Composer indisponible.',
-                        $domain
-                    );
-                }
+                $projectRoots['composer'] = $root;
+                $results['composer'] = $this->auditProject(
+                    'composer',
+                    $root,
+                    is_file($root . DIRECTORY_SEPARATOR . 'composer.lock'),
+                    ['audit', '--locked', '--format=json', '--no-interaction'],
+                    'composer.lock absent: audit Composer indisponible.',
+                    $domain
+                );
             }
 
             $nodeManifest = $root . DIRECTORY_SEPARATOR . 'package.json';
@@ -125,27 +122,10 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
     private function getInstalledPackageCount($tool, $root)
     {
         if ($tool === 'composer') {
-            $manifestFile = $root . DIRECTORY_SEPARATOR . 'composer.json';
-            $manifest = is_file($manifestFile) ? json_decode(file_get_contents($manifestFile), true) : null;
-            if (!is_array($manifest) || !is_file($root . DIRECTORY_SEPARATOR . 'composer.lock')) {
+            if (!is_file($root . DIRECTORY_SEPARATOR . 'composer.lock')) {
                 return null;
             }
-
-            $lockedPackages = $this->getComposerLockVersions($root);
-            $packages = [];
-            foreach (['require', 'require-dev'] as $section) {
-                $requirements = $manifest[$section] ?? [];
-                if (!is_array($requirements)) {
-                    continue;
-                }
-                foreach (array_keys($requirements) as $package) {
-                    if (isset($lockedPackages[$package])) {
-                        $packages[$package] = true;
-                    }
-                }
-            }
-
-            return count($packages);
+            return count($this->getComposerLockVersions($root));
         }
 
         $manifestFile = $root . DIRECTORY_SEPARATOR . 'package.json';
@@ -302,21 +282,6 @@ class Modules_CitadelSecurity_Modules_CitadelSecurity_Scanner
         }
 
         return strpos($path, $parent) === 0;
-    }
-
-    private function isLaravelManifest($manifest)
-    {
-        if (!is_array($manifest)) {
-            return false;
-        }
-
-        foreach (['require', 'require-dev'] as $section) {
-            if (isset($manifest[$section]['laravel/framework'])) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function isYarnBerryLockfile($lockfile)
