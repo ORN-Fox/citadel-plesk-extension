@@ -10,7 +10,7 @@ class Modules_CitadelSecurity_CustomButtons extends pm_Hook_CustomButtons
             'title' => 'Citadel sécurité',
             'description' => 'Verifier les dépendances de ce domaine',
             'icon' => pm_Context::getBaseUrl() . 'images/shield.svg',
-            'link' => pm_Context::getActionUrl('index', 'index'),
+            'link' => pm_Context::getActionUrl('index', 'scan'),
             'contextParams' => true,
         ]];
     }
