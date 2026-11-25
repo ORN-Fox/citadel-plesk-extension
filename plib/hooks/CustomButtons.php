@@ -4,7 +4,7 @@ class Modules_CitadelSecurity_CustomButtons extends pm_Hook_CustomButtons
 {
     public function getButtons()
     {
-        return [[
+        return [
             'place' => self::PLACE_DOMAIN_PROPERTIES_DYNAMIC,
             'section' => 'devTools',
             'title' => 'Citadel sécurité',
@@ -12,6 +12,6 @@ class Modules_CitadelSecurity_CustomButtons extends pm_Hook_CustomButtons
             'icon' => pm_Context::getBaseUrl() . 'images/shield.svg',
             'link' => pm_Context::getActionUrl('index', 'scan'),
             'contextParams' => true,
-        ]];
+        ];
     }
 }
