@@ -1,4 +1,4 @@
-# Citadel Security POC
+# Citadel Security
 
 Extension Plesk Obsidian qui affiche un tableau de bord de sécurité pour les domaines accessibles et ajoute une action « Audit sécurité » aux cartes de domaines.
 
@@ -12,7 +12,7 @@ Extension Plesk Obsidian qui affiche un tableau de bord de sécurité pour les d
 - Les manifestes sont recherchés dans la racine web, son parent direct et le repertoire d'hébergement Plesk. Il n'y a pas de parcours récursif.
 - Composer est détecté dans le `PATH` du processus Plesk ou dans les emplacements du PHAR Plesk : `/usr/lib/plesk-9.0/composer.phar` (Debian/Ubuntu). Seuls les PHAR existants sont lancés. En cas d'échec, le tableau de bord affiche le PHP CLI utilisé et le détail renvoyé par Composer. Si Composer n'est pas installé, installez l'extension **PHP Composer** de Plesk.
 - `npm` et `yarn` sont recherchés dans le `PATH` du processus ainsi que dans les répertoires Node.js gérés par Plesk (`/opt/plesk/node/<version>/bin`). Ces répertoires sont également ajoutés au `PATH` des commandes afin que leurs scripts puissent trouver `node`. L'extension n'installe pas ces outils : configurez le gestionnaire Yarn dans Plesk ou rendez son exécutable accessible à l'extension. Si l'outil reste introuvable, le tableau de bord affiche un diagnostic et l'audit Node.js concerné reste indisponible.
-- Un clic déclenche les audits en synchrone et peut effectuer des requetes vers les registres de paquets. Ce POC n'installe et ne modifie aucune dépendance.
+- Un clic déclenche les audits en synchrone et peut effectuer des requetes vers les registres de paquets. Cet extension n'installe et ne modifie aucune dépendance.
 
 ## Installation sur un serveur Plesk
 
