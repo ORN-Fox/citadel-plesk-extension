@@ -1,38 +1,9 @@
+<link rel="stylesheet" href="<?php echo $this->escape(pm_Context::getBaseUrl() . 'css/citadel.css'); ?>">
+<script src="<?php echo $this->escape(pm_Context::getBaseUrl() . 'js/citadel-tables.js'); ?>" defer></script>
+
 <style>
-    .pul-label.pul-label--moderate {
-        background-color: #ff9800;
-        color: #fff;
-    }
-
-    .pul-label.pul-label--low {
-        background-color: #ffd841;
-        color: #333;
-    }
-
     .citadel-summary {
-        display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 16px;
-        margin: 24px 0 32px;
-    }
-
-    .citadel-summary__item {
-        min-width: 0;
-        padding: 18px 20px;
-        background: #f3f3f3;
-        border-radius: 4px;
-    }
-
-    .citadel-summary__item h2 {
-        margin: 0 0 8px;
-        font-size: 14px;
-        font-weight: 400;
-    }
-
-    .citadel-summary__count {
-        display: block;
-        font-size: 32px;
-        line-height: 1.2;
     }
 
     .citadel-summary__count--danger {
@@ -58,7 +29,7 @@
 
 <h1>Citadel > Tableau de bord de sécurité</h1>
 
-<p>Vue d’ensemble des audits Composer et npm/Yarn sur les domaines auxquels vous avez accès. Les audits sont exécutés à chaque affichage de cette page.</p>
+<p>Vue d’ensemble des audits Composer et Node.js sur les domaines auxquels vous avez accès. Les audits sont exécutés à chaque affichage de cette page.</p>
 
 <?php
 $metrics = [
@@ -85,13 +56,13 @@ $metrics = [
 <?php else: ?>
     <div class="pul-list domain-list">
         <div class="pul-list__table-container">
-            <table class="pul-list__table">
+            <table class="pul-list__table citadel-sortable">
                 <thead>
                     <tr class="pul-list__table-thead">
-                        <th>Domaine</th>
-                        <th>État</th>
-                        <th>Paquets vulnérables</th>
-                        <th>Avis</th>
+                        <th data-sort-column="0">Domaine</th>
+                        <th data-sort-column="1">État</th>
+                        <th data-sort-column="2" data-sort-type="number">Paquets vulnérables</th>
+                        <th data-sort-column="3" data-sort-type="number">Avis</th>
                         <th>Audit détaillé</th>
                     </tr>
                 </thead>
@@ -124,15 +95,15 @@ $metrics = [
 <?php else: ?>
     <div class="pul-list domain-list">
         <div class="pul-list__table-container">
-            <table class="pul-list__table">
+            <table class="pul-list__table citadel-sortable" data-severity-column="4">
                 <thead>
                     <tr class="pul-list__table-thead">
-                        <th>Domaine</th>
-                        <th>Paquet</th>
-                        <th>Version installée</th>
-                        <th>Outil</th>
-                        <th>Sévérité</th>
-                        <th>Avis</th>
+                        <th data-sort-column="0">Domaine</th>
+                        <th data-sort-column="1">Paquet</th>
+                        <th data-sort-column="2">Version installée</th>
+                        <th data-sort-column="3">Outil</th>
+                        <th data-sort-column="4" data-sort-type="severity">Sévérité</th>
+                        <th data-sort-column="5">Avis</th>
                     </tr>
                 </thead>
                 <tbody>

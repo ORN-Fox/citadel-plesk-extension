@@ -74,7 +74,7 @@ class IndexController extends pm_Controller_Action
                 'vulnerablePackages' => $vulnerablePackages,
                 'advisories' => count($domainFindings),
             ];
-            $findings = array_merge($findings, $domainFindings);
+            $findings = [...$findings, ...$domainFindings];
             $summary['domains']++;
             $summary['advisories'] += count($domainFindings);
         }

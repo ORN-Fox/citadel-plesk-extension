@@ -1,38 +1,9 @@
+<link rel="stylesheet" href="<?php echo $this->escape(pm_Context::getBaseUrl() . 'css/citadel.css'); ?>">
+<script src="<?php echo $this->escape(pm_Context::getBaseUrl() . 'js/citadel-tables.js'); ?>" defer></script>
+
 <style>
-    .pul-label.pul-label--moderate {
-        background-color: #ff9800;
-        color: #fff;
-    }
-
-    .pul-label.pul-label--low {
-        background-color: #ffd841;
-        color: #333;
-    }
-
     .citadel-summary {
-        display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 16px;
-        margin: 24px 0 32px;
-    }
-
-    .citadel-summary__item {
-        min-width: 0;
-        padding: 18px 20px;
-        background: #f3f3f3;
-        border-radius: 4px;
-    }
-
-    .citadel-summary__item h2 {
-        margin: 0 0 8px;
-        font-size: 14px;
-        font-weight: 400;
-    }
-
-    .citadel-summary__count {
-        display: block;
-        font-size: 32px;
-        line-height: 1.2;
     }
 
     .citadel-summary__count--packages {
@@ -65,7 +36,7 @@
 
 <h1>Citadel > Audit des dépendances : <?php echo $this->escape($this->domainName); ?></h1>
 
-<p>Résultats des audits Composer et npm/Yarn pour les projets détectés dans ce domaine.</p>
+<p>Résultats des audits Composer et Node.js pour les projets détectés dans ce domaine.</p>
 <p><a href="<?php echo $this->escape(pm_Context::getActionUrl('index', 'index')); ?>">Retour au tableau de bord des domaines</a></p>
 
 <?php
@@ -80,6 +51,11 @@ $summaryMetrics = [
     'updates' => ['label' => 'Mises à jour disponibles', 'class' => 'updates'],
     'vulnerable' => ['label' => 'Vulnérables', 'class' => 'vulnerable'],
 ];
+$toolLabels = ['composer' => 'Composer'];
+$nodeTool = $this->results['node']['tool'] ?? null;
+if (in_array($nodeTool, ['npm', 'Yarn'], true)) {
+    $toolLabels['node'] = $nodeTool;
+}
 $displayCount = function ($count) {
     return $count === null ? 'N/D' : (string) $count;
 };
@@ -92,7 +68,7 @@ $displayCount = function ($count) {
                 <?php echo $this->escape($displayCount($summary[$metric] ?? null)); ?>
             </span>
             <div class="citadel-summary__details">
-                <?php foreach (['composer' => 'Composer', 'node' => 'npm / Yarn'] as $tool => $label): ?>
+                <?php foreach ($toolLabels as $tool => $label): ?>
                     <?php $toolSummary = $summary['byTool'][$tool] ?? []; ?>
                     <span><?php echo $this->escape($label); ?> : <?php echo $this->escape($displayCount(array_key_exists($metric, $toolSummary) ? $toolSummary[$metric] : null)); ?></span>
                 <?php endforeach; ?>
@@ -103,7 +79,8 @@ $displayCount = function ($count) {
 
 <?php foreach (['composer', 'node'] as $tool): ?>
     <?php $result = $this->results[$tool]; ?>
-    <h2><?php echo $tool === 'composer' ? 'PHP (Composer)' : 'Node.js (' . $this->escape($result['tool'] ?? 'npm') . ')'; ?></h2>
+    <?php $heading = $tool === 'composer' ? 'PHP (Composer)' : 'Node.js' . (in_array($result['tool'] ?? null, ['npm', 'Yarn'], true) ? ' (' . $this->escape($result['tool']) . ')' : ''); ?>
+    <h2><?php echo $heading; ?></h2>
     <p><?php echo $this->escape($result['message']); ?></p>
     <?php if (!empty($result['runtime'])): ?>
         <p>PHP CLI utilisé : <code><?php echo $this->escape($result['runtime']); ?></code></p>
@@ -112,15 +89,15 @@ $displayCount = function ($count) {
     <?php if (!empty($result['findings'])): ?>
         <div class="pul-list domain-list">
             <div class="pul-list__table-container">
-                <table class="pul-list__table">
+                <table class="pul-list__table citadel-sortable" data-severity-column="4">
                     <thead>
                         <tr class="pul-list__table-thead">
-                            <th>Paquet</th>
-                            <th>Version installée</th>
-                            <th style="width: 20rem;">Version affectée</th>
-                            <th>Date de publication</th>
-                            <th>Sévérité</th>
-                            <th>Avis</th>
+                            <th data-sort-column="0">Paquet</th>
+                            <th data-sort-column="1">Version installée</th>
+                            <th data-sort-column="2" style="width: 20rem;">Version affectée</th>
+                            <th data-sort-column="3" data-sort-type="text">Date de publication</th>
+                            <th data-sort-column="4" data-sort-type="severity">Sévérité</th>
+                            <th data-sort-column="5">Avis</th>
                         </tr>
                     </thead>
                     <tbody>
