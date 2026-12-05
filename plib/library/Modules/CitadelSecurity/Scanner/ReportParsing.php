@@ -116,6 +116,10 @@ class CitadelSecurityScannerReportParsing
         $output = preg_replace('/\x1B(?:\[[0-?]*[ -\/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\\\))/', '', $output);
         $report = json_decode($output, true);
         if (is_array($report)) {
+            $treeFindings = $this->parseYarnTreeFindings($report);
+            if ($treeFindings) {
+                return ['valid' => true, 'findings' => $treeFindings];
+            }
             if (isset($report['vulnerabilities']) && is_array($report['vulnerabilities'])) {
                 return ['valid' => true, 'findings' => $this->parseNpmFindings($report, $installedVersions)];
             }
@@ -126,6 +130,47 @@ class CitadelSecurityScannerReportParsing
 
         $valid = false;
         $findings = [];
+        $seenFindings = [];
+        $objects = $this->extractTopLevelJsonObjects($output);
+        foreach ($objects as $object) {
+            $event = $object;
+
+            $treeFindings = $this->parseYarnTreeFindings($event);
+            if ($treeFindings) {
+                foreach ($treeFindings as $finding) {
+                    $key = $finding['package'] . '|' . $finding['title'] . '|' . $finding['severity'];
+                    if (!isset($seenFindings[$key])) {
+                        $seenFindings[$key] = true;
+                        $findings[] = $finding;
+                        $valid = true;
+                    }
+                }
+                continue;
+            }
+
+            if (isset($event['vulnerabilities']) && is_array($event['vulnerabilities'])) {
+                $newFindings = $this->parseNpmFindings($event, $installedVersions);
+                foreach ($newFindings as $finding) {
+                    $key = $finding['package'] . '|' . $finding['title'] . '|' . $finding['severity'];
+                    if (!isset($seenFindings[$key])) {
+                        $seenFindings[$key] = true;
+                        $findings[] = $finding;
+                        $valid = true;
+                    }
+                }
+            } elseif (isset($event['advisories']) && is_array($event['advisories'])) {
+                $newFindings = $this->parseAdvisoryFindings($event['advisories'], $installedVersions);
+                foreach ($newFindings as $finding) {
+                    $key = $finding['package'] . '|' . $finding['title'] . '|' . $finding['severity'];
+                    if (!isset($seenFindings[$key])) {
+                        $seenFindings[$key] = true;
+                        $findings[] = $finding;
+                        $valid = true;
+                    }
+                }
+            }
+        }
+
         foreach (preg_split('/\r\n|\r|\n/', trim($output)) as $line) {
             if ($line === '') {
                 continue;
@@ -133,6 +178,19 @@ class CitadelSecurityScannerReportParsing
 
             $event = json_decode($line, true);
             if (!is_array($event)) {
+                continue;
+            }
+
+            $treeFindings = $this->parseYarnTreeFindings($event);
+            if ($treeFindings) {
+                foreach ($treeFindings as $finding) {
+                    $key = $finding['package'] . '|' . $finding['title'] . '|' . $finding['severity'];
+                    if (!isset($seenFindings[$key])) {
+                        $seenFindings[$key] = true;
+                        $findings[] = $finding;
+                        $valid = true;
+                    }
+                }
                 continue;
             }
 
@@ -166,6 +224,108 @@ class CitadelSecurityScannerReportParsing
         }
 
         return ['valid' => $valid, 'findings' => $findings];
+    }
+
+    private function parseYarnTreeFindings(array $tree)
+    {
+        $findings = [];
+        $visit = function (array $node) use (&$visit, &$findings) {
+            if (isset($node['value'], $node['children'])
+                && is_string($node['value']) && is_array($node['children'])) {
+                $details = [];
+                foreach ($node['children'] as $label => $value) {
+                    if (is_string($label)) {
+                        $details[strtolower($label)] = $value;
+                    }
+                }
+
+                if (isset($details['severity']) || isset($details['issue']) || isset($details['id'])) {
+                    $severity = strtolower((string) ($details['severity'] ?? 'inconnue'));
+                    $title = $details['issue'] ?? $details['id'] ?? 'Avis de securite Yarn';
+                    $findings[] = [
+                        'package' => $node['value'],
+                        'severity' => $severity,
+                        'severityClass' => $this->getSeverityClass($severity),
+                        'title' => is_scalar($title) ? (string) $title : 'Avis de securite Yarn',
+                        'url' => $this->formatYarnTreeValue($details['url'] ?? ''),
+                        'versionAffected' => $this->formatYarnTreeValue($details['vulnerable versions'] ?? ''),
+                        'publishedAt' => '',
+                        'installedVersion' => $this->formatYarnTreeValue($details['tree versions'] ?? ''),
+                    ];
+                    return;
+                }
+            }
+
+            foreach ($node as $child) {
+                if (is_array($child)) {
+                    $visit($child);
+                }
+            }
+        };
+
+        $visit($tree);
+        return $findings;
+    }
+
+    private function extractTopLevelJsonObjects($output)
+    {
+        $objects = [];
+        $start = null;
+        $depth = 0;
+        $inString = false;
+        $escaped = false;
+
+        for ($index = 0, $length = strlen($output); $index < $length; $index++) {
+            $character = $output[$index];
+
+            if ($start === null) {
+                if ($character === '{') {
+                    $start = $index;
+                    $depth = 1;
+                    $inString = false;
+                    $escaped = false;
+                }
+                continue;
+            }
+
+            if ($inString) {
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($character === '\\') {
+                    $escaped = true;
+                } elseif ($character === '"') {
+                    $inString = false;
+                }
+                continue;
+            }
+
+            if ($character === '"') {
+                $inString = true;
+            } elseif ($character === '{') {
+                $depth++;
+            } elseif ($character === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    $json = substr($output, $start, $index - $start + 1);
+                    $object = json_decode($json, true);
+                    if (is_array($object)) {
+                        $objects[] = $object;
+                    }
+                    $start = null;
+                }
+            }
+        }
+
+        return $objects;
+    }
+
+    private function formatYarnTreeValue($value)
+    {
+        if (is_array($value)) {
+            return implode(', ', array_map('strval', $value));
+        }
+
+        return is_scalar($value) ? (string) $value : '';
     }
 
     public function parseAdvisoryFindings(array $advisories, array $installedVersions = [])

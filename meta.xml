@@ -4,8 +4,8 @@
   <name>Citadel Security</name>
   <description>Dependency vulnerability checks for hosted websites</description>
   <category>security</category>
-  <version>0.1.0</version>
-  <release>15</release>
+  <version>0.1.1</version>
+  <release>16</release>
   <vendor>Citadel</vendor>
   <url>https://example.com</url>
   <plesk_min_version>18.0.19</plesk_min_version>

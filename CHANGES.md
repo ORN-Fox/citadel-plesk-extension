@@ -1,3 +1,7 @@
+# 0.1.1 (2 décembre 2026)
+
+* [*] Le rapport de scan Yarn Berry n'est pas bien pris en compte
+
 # 0.1.0 (25 novembre 2026)
 
 * [+] Tableau de bord global des vulnérabilités des domaines accessibles.
