@@ -2,6 +2,11 @@
 
 Extension Plesk Obsidian qui affiche un tableau de bord de sécurité pour les domaines accessibles et ajoute une action « Audit sécurité » aux cartes de domaines.
 
+## 🖼 Apercu 0.1.2
+
+![Citadel Plesk Extension Dashboard](https://raw.githubusercontent.com/ORN-Fox/citadel-plesk-extension/master/_meta/screenshots/1.png)
+![Citadel Plesk Extension Domain Page](https://raw.githubusercontent.com/ORN-Fox/citadel-plesk-extension/master/_meta/screenshots/2.png)
+
 ## Fonctionnement
 
 - La page d'accueil de l'extension exécute les audits Composer et npm/Yarn sur les domaines accessibles à l'utilisateur Plesk et présente les résultats dans une vue d'ensemble. Les liens par domaine ouvrent l'audit détaillé.
